@@ -1,0 +1,803 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Explorer</title>
+
+<!-- Data & 2D Engine -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.8.5/d3.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/topojson/3.0.2/topojson.min.js"></script>
+<!-- WebGL 3D Engine -->
+<script src="https://unpkg.com/globe.gl"></script>
+
+<link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,400;0,700;1,400&family=DM+Mono:wght@300;400;500&display=swap" rel="stylesheet">
+
+<style>
+  :root {
+    /* DARK MODE */
+    --bg: #0d0d0f;
+    --surface: #141416;
+    --surface2: #1c1c20;
+    --border: #2a2a30;
+    --text: #e8e4dc;
+    --text-muted: #6b6870;
+    --text-dim: #3a383e;
+    
+    --visited: #c8a96e;
+    --planning: #5b8fb9;
+    --wishlist: #7a9c78;
+    
+    --map-base: #1e1e24;
+    --map-border: #2e2e38;
+    --map-water: #0d0d0f;
+    --map-hover: #2e2e3c;
+    --globe-ocean: #111114;
+    --radius: 8px;
+    --shadow: 0 8px 30px rgba(0,0,0,0.6);
+  }
+
+  [data-theme="light"] {
+    /* LIGHT MODE */
+    --bg: #d0cbb8;
+    --surface: #e0dcd0;
+    --surface2: #c4bfa8;
+    --border: #b0ab96;
+    --text: #1a1a18;
+    --text-muted: #4a4842;
+    --text-dim: #737064;
+    
+    --visited: #8a6a32;
+    --planning: #2b5573;
+    --wishlist: #3f613e;
+    
+    --map-base: #a6a08b;   
+    --map-border: #524f42;  /* Deep dark borders for clarity */
+    --map-water: #d0cbb8;
+    --map-hover: #96907d;
+    --globe-ocean: #e6e2d3; 
+    --shadow: 0 8px 30px rgba(0,0,0,0.15);
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'DM Mono', monospace;
+    font-size: 13px;
+    height: 100vh;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    transition: background 0.3s, color 0.3s;
+  }
+
+  /* HEADER */
+  header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 12px 24px;
+    border-bottom: 1px solid var(--border);
+    background: var(--surface);
+    flex-shrink: 0;
+    z-index: 10;
+    transition: background 0.3s, border-color 0.3s;
+    box-shadow: 0 4px 20px rgba(0,0,0,0.2);
+  }
+
+  .header-left { display: flex; align-items: center; gap: 30px; width: 30%; }
+  .logo { font-family: 'Playfair Display', serif; font-size: 24px; font-weight: 400; letter-spacing: 0.04em; color: var(--text); }
+
+  /* MAIN CONSOLE */
+  .header-center {
+    display: flex;
+    align-items: center;
+    gap: 20px;
+    justify-content: center;
+    width: 40%;
+  }
+
+  .primary-counter {
+    display: flex;
+    align-items: center;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    padding: 6px 16px;
+    border-radius: 30px;
+    gap: 12px;
+    box-shadow: inset 0 2px 4px rgba(0,0,0,0.1);
+  }
+  
+  .pc-number {
+    font-family: 'Playfair Display', serif;
+    font-size: 28px;
+    font-weight: 700;
+    color: var(--visited);
+    line-height: 0.9;
+    transform: translateY(-2px);
+  }
+  
+  .pc-text { display: flex; flex-direction: column; }
+  .pc-text span:first-child { font-size: 9px; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.1em; }
+  .pc-text span:last-child { font-size: 11px; font-weight: 500; color: var(--text); }
+
+  /* SEARCH BAR */
+  .search-container { position: relative; flex: 1; max-width: 240px; }
+  .search-container input {
+    width: 100%; background: var(--bg); border: 1px solid var(--border); color: var(--text);
+    padding: 8px 14px 8px 36px; border-radius: 30px; font-family: 'DM Mono', monospace;
+    font-size: 12px; outline: none; transition: all 0.2s;
+  }
+  .search-container input:focus { border-color: var(--visited); box-shadow: 0 0 0 2px color-mix(in srgb, var(--visited) 20%, transparent); }
+  .search-icon { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); width: 14px; height: 14px; fill: var(--text-muted); }
+  .search-results {
+    position: absolute; top: calc(100% + 8px); left: 0; right: 0; background: var(--surface2);
+    border: 1px solid var(--border); border-radius: var(--radius); max-height: 200px;
+    overflow-y: auto; display: none; z-index: 50; box-shadow: var(--shadow);
+  }
+  .search-result-item { padding: 10px 16px; cursor: pointer; transition: background 0.2s; border-bottom: 1px solid var(--border); }
+  .search-result-item:last-child { border-bottom: none; }
+  .search-result-item:hover { background: var(--map-hover); color: var(--visited); }
+
+  /* SECONDARY STATS */
+  .header-right { display: flex; align-items: center; justify-content: flex-end; gap: 20px; width: 30%; }
+  
+  .secondary-stats { display: flex; gap: 24px; border-right: 1px solid var(--border); padding-right: 24px; }
+  .stat-mini { display: flex; flex-direction: column; align-items: center; justify-content: center; } 
+  
+  .stat-mini-val { font-family: 'Playfair Display', serif; font-size: 22px; font-weight: 700; line-height: 1; transform: translateY(-1px); }
+  .stat-mini-val.s-planning { color: var(--planning); }
+  .stat-mini-val.s-wishlist { color: var(--wishlist); }
+  
+  .stat-mini-lbl { font-size: 9px; font-weight: 600; color: var(--text-dim); text-transform: uppercase; letter-spacing: 0.1em; margin-top: 4px; }
+
+  /* BUTTONS */
+  .action-buttons { display: flex; gap: 8px; }
+  .btn-icon {
+    background: var(--surface2); border: 1px solid var(--border); border-radius: var(--radius);
+    color: var(--text-muted); width: 36px; height: 36px; cursor: pointer; display: flex;
+    align-items: center; justify-content: center; transition: all 0.2s;
+  }
+  .btn-icon:hover { border-color: var(--text); color: var(--text); background: var(--bg); }
+  .btn-icon svg { width: 16px; height: 16px; }
+
+  /* MAP AREA */
+  .map-container { flex: 1; position: relative; overflow: hidden; background: var(--map-water); transition: background 0.3s; }
+  #world-map { width: 100%; height: 100%; cursor: grab; display: block; }
+  #world-map:active { cursor: grabbing; }
+
+  .country { fill: var(--map-base); stroke: var(--map-border); stroke-width: 0.4px; transition: fill 0.2s ease, stroke-width 0.2s, filter 0.2s; }
+  .country:hover { filter: brightness(1.2); cursor: pointer; } 
+  
+  .country.s-visited { fill: var(--visited); stroke: var(--visited); stroke-width: 1px; }
+  .country.s-planning { fill: var(--planning); stroke: var(--planning); stroke-width: 1px; }
+  .country.s-wishlist { fill: var(--wishlist); stroke: var(--wishlist); stroke-width: 1px; }
+
+  /* TOOLTIP & MENUS */
+  #tooltip { position: absolute; pointer-events: none; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 8px 14px; font-size: 13px; font-weight: 500; color: var(--text); opacity: 0; transition: opacity 0.12s; white-space: nowrap; z-index: 100; box-shadow: var(--shadow); }
+  #tooltip.visible { opacity: 1; }
+  .tt-indicator { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-left: 10px; vertical-align: middle; }
+
+  #action-menu { position: absolute; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 8px; display: none; flex-direction: column; gap: 4px; z-index: 150; box-shadow: var(--shadow); min-width: 140px; }
+  .action-btn { background: none; border: none; color: var(--text); padding: 8px 12px; text-align: left; font-family: 'DM Mono', monospace; font-size: 12px; border-radius: 4px; cursor: pointer; display: flex; align-items: center; gap: 10px; transition: background 0.2s; }
+  .action-btn:hover { background: var(--surface2); }
+  .action-btn .dot { width: 12px; height: 12px; border-radius: 50%; }
+
+  /* CONTROLS */
+  .zoom-controls { position: absolute; bottom: 32px; right: 32px; display: flex; flex-direction: column; gap: 8px; z-index: 20; }
+  .zoom-btn { width: 40px; height: 40px; background: var(--surface); border: 1px solid var(--border); border-radius: 50%; color: var(--text-muted); cursor: pointer; display: flex; align-items: center; justify-content: center; font-size: 20px; transition: all 0.2s; font-family: 'DM Mono', monospace; box-shadow: 0 4px 10px rgba(0,0,0,0.2); }
+  .zoom-btn:hover { border-color: var(--text); color: var(--text); transform: translateY(-2px); }
+
+  /* PANELS */
+  .panel-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.7); backdrop-filter: blur(2px); z-index: 200; opacity: 0; pointer-events: none; transition: opacity 0.3s; }
+  .panel-overlay.open { opacity: 1; pointer-events: all; }
+  .side-panel { position: fixed; top: 0; width: 340px; height: 100vh; background: var(--surface); z-index: 210; transition: transform 0.4s cubic-bezier(0.2, 0.8, 0.2, 1); display: flex; flex-direction: column; padding: 32px 28px; box-shadow: var(--shadow); }
+  #panel-settings { right: 0; border-left: 1px solid var(--border); transform: translateX(100%); }
+  #panel-settings.open { transform: translateX(0); }
+  #panel-list { left: 0; border-right: 1px solid var(--border); transform: translateX(-100%); padding-right: 0;}
+  #panel-list.open { transform: translateX(0); }
+  .panel-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 32px; font-family: 'Playfair Display', serif; font-size: 22px; padding-right: 28px; }
+  .close-panel { background: none; border: none; color: var(--text-muted); cursor: pointer; font-size: 28px; transition: color 0.2s; }
+  .close-panel:hover { color: var(--text); }
+  
+  .setting-group { margin-bottom: 28px; }
+  .setting-group label { display: block; font-size: 10px; color: var(--text-dim); margin-bottom: 12px; letter-spacing: 0.1em; text-transform: uppercase; font-weight: 500;}
+  select { width: 100%; background: var(--bg); border: 1px solid var(--border); color: var(--text); padding: 10px 12px; border-radius: var(--radius); font-family: 'DM Mono'; font-size: 12px; outline: none; cursor:pointer; transition: border-color 0.2s; }
+  select:focus { border-color: var(--visited); }
+  input[type="color"] { -webkit-appearance: none; border: none; width: 28px; height: 28px; border-radius: 4px; cursor: pointer; background: none; padding: 0; }
+  input[type="color"]::-webkit-color-swatch-wrapper { padding: 0; }
+  input[type="color"]::-webkit-color-swatch { border: 1px solid var(--border); border-radius: 4px; }
+
+  /* DICTIONARY LIST */
+  .list-wrapper { flex: 1; overflow-y: auto; padding-right: 20px; margin-right: 4px; }
+  .list-wrapper::-webkit-scrollbar { width: 6px; }
+  .list-wrapper::-webkit-scrollbar-thumb { background: var(--border); border-radius: 6px; }
+  .list-item { padding: 14px 0; border-bottom: 1px solid var(--border); cursor: pointer; display: flex; justify-content: space-between; align-items: center; transition: all 0.2s; }
+  .list-item:hover { color: var(--visited); padding-left: 6px; }
+  .list-item:last-child { border-bottom: none; }
+  .list-dot { width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0; box-shadow: 0 0 0 2px var(--surface);}
+  
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+
+  <header>
+    <div class="header-left">
+      <div class="logo">Explorer</div>
+    </div>
+    
+    <div class="header-center">
+      <div class="primary-counter" title="Total Countries Visited">
+        <div class="pc-number" id="count-visited">0</div>
+        <div class="pc-text">
+          <span>Visited</span>
+          <span id="world-pct">0% of World</span>
+        </div>
+      </div>
+
+      <div class="search-container">
+        <svg class="search-icon" viewBox="0 0 24 24"><path d="M15.5 14h-.79l-.28-.27C15.41 12.59 16 11.11 16 9.5 16 5.91 13.09 3 9.5 3S3 5.91 3 9.5 5.91 16 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/></svg>
+        <input type="text" id="country-search" placeholder="Search destinations...">
+        <div class="search-results" id="search-results"></div>
+      </div>
+    </div>
+
+    <div class="header-right">
+      <div class="secondary-stats">
+        <div class="stat-mini">
+          <span class="stat-mini-val s-planning" id="count-planning">0</span>
+          <span class="stat-mini-lbl">Planning</span>
+        </div>
+        <div class="stat-mini">
+          <span class="stat-mini-val s-wishlist" id="count-wishlist">0</span>
+          <span class="stat-mini-lbl">Wishlist</span>
+        </div>
+      </div>
+
+      <div class="action-buttons">
+        <button class="btn-icon" id="btn-list" title="Destination Directory">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="8" y1="6" x2="21" y2="6"></line><line x1="8" y1="12" x2="21" y2="12"></line><line x1="8" y1="18" x2="21" y2="18"></line><line x1="3" y1="6" x2="3.01" y2="6"></line><line x1="3" y1="12" x2="3.01" y2="12"></line><line x1="3" y1="18" x2="3.01" y2="18"></line></svg>
+        </button>
+        <button class="btn-icon" id="btn-theme" title="Toggle Theme">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="5"></circle><line x1="12" y1="1" x2="12" y2="3"></line><line x1="12" y1="21" x2="12" y2="23"></line><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line><line x1="1" y1="12" x2="3" y2="12"></line><line x1="21" y1="12" x2="23" y2="12"></line><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line></svg>
+        </button>
+        <button class="btn-icon" id="btn-settings" title="Preferences">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <div class="map-container" id="map-wrap">
+    <!-- Map dynamically injected -->
+  </div>
+
+  <div id="tooltip"></div>
+
+  <div id="action-menu">
+    <button class="action-btn" data-state="visited"><div class="dot" style="background:var(--visited)"></div> Visited</button>
+    <button class="action-btn" data-state="planning"><div class="dot" style="background:var(--planning)"></div> Planning</button>
+    <button class="action-btn" data-state="wishlist"><div class="dot" style="background:var(--wishlist)"></div> Wishlist</button>
+    <div style="height:1px; background:var(--border); margin: 4px 0;"></div>
+    <button class="action-btn" data-state="none"><div class="dot" style="border:1px solid var(--text-dim)"></div> Clear Tag</button>
+  </div>
+
+  <div class="panel-overlay" id="overlay"></div>
+
+  <!-- SETTINGS PANEL -->
+  <div class="side-panel" id="panel-settings">
+    <div class="panel-header">Preferences <button class="close-panel" onclick="closePanels()">×</button></div>
+
+    <div class="setting-group">
+      <label>Map Engine</label>
+      <select id="map-mode-select">
+        <option value="globe">3D Interactive Globe</option>
+        <option value="continuous">Infinite Map</option>
+        <option value="fixed">Fixed Map</option>
+      </select>
+    </div>
+
+    <div class="setting-group" style="display: flex; align-items: center; gap: 12px; background: var(--bg); padding: 12px; border-radius: var(--radius); border: 1px solid var(--border);">
+      <input type="checkbox" id="toggle-satellite" style="accent-color: var(--visited); width:16px; height:16px;">
+      <span style="font-size:12px; font-weight:500;">Satellite Texture (Visited Only)</span>
+    </div>
+
+    <div class="setting-group" style="margin-top: 20px;">
+      <label>Tag Colors</label>
+      <div style="display:flex; align-items:center; justify-content:space-between; background: var(--bg); padding: 10px 14px; border-radius: var(--radius); border: 1px solid var(--border); margin-bottom:8px;">
+        <span style="font-size:12px; font-weight:500;">Visited</span> <input type="color" id="color-visited">
+      </div>
+      <div style="display:flex; align-items:center; justify-content:space-between; background: var(--bg); padding: 10px 14px; border-radius: var(--radius); border: 1px solid var(--border); margin-bottom:8px;">
+        <span style="font-size:12px; font-weight:500;">Planning</span> <input type="color" id="color-planning">
+      </div>
+      <div style="display:flex; align-items:center; justify-content:space-between; background: var(--bg); padding: 10px 14px; border-radius: var(--radius); border: 1px solid var(--border);">
+        <span style="font-size:12px; font-weight:500;">Wishlist</span> <input type="color" id="color-wishlist">
+      </div>
+      <button id="reset-colors" style="margin-top:12px; width:100%; background:none; border:1px dashed var(--border); color:var(--text-muted); padding:10px; border-radius:var(--radius); cursor:pointer; font-family:'DM Mono'; font-size:11px; transition: all 0.2s;">Reset Defaults</button>
+    </div>
+    
+    <div class="setting-group" style="margin-top: auto; padding-top: 20px;">
+      <button id="reset-data" style="width: 100%; background: #2e1111; color: #ff6b6b; border: 1px solid #4a1c1c; padding: 14px; border-radius: var(--radius); cursor: pointer; font-family: 'DM Mono'; font-size: 11px; font-weight: 500; text-transform: uppercase; letter-spacing: 0.05em; transition: all 0.2s;">Erase All Data</button>
+    </div>
+  </div>
+
+  <!-- LIST PANEL -->
+  <div class="side-panel" id="panel-list">
+    <div class="panel-header">Directory <button class="close-panel" onclick="closePanels()">×</button></div>
+    <div class="list-wrapper" id="countries-list"></div>
+  </div>
+
+  <script>
+    // --- STATE MANAGEMENT ---
+    let countryStates = JSON.parse(localStorage.getItem('atlasStates')) || {};
+    let customColors = JSON.parse(localStorage.getItem('atlasCustomColors')) || {};
+    let useSatellite = localStorage.getItem('atlasSatellite') === 'true';
+    let isLightMode = localStorage.getItem('atlasTheme') === 'light';
+    let mapMode = localStorage.getItem('atlasMapMode') || 'globe';
+    let totalCountries = 241;
+    let selectedCountry = null;
+    let countryFeatures = [];
+    
+    // Global mouse tracking for Globe.gl Tooltips
+    let mouseX = 0, mouseY = 0;
+    document.addEventListener('mousemove', e => { mouseX = e.pageX; mouseY = e.pageY; });
+
+    // CSS Variable Helper
+    const getCssVar = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+
+    // Engine Variables
+    let svg, mainGroup, projection, path, zoom;
+    let myGlobe = null; 
+
+    document.getElementById('toggle-satellite').checked = useSatellite;
+    document.getElementById('map-mode-select').value = mapMode;
+    if (isLightMode) document.documentElement.setAttribute('data-theme', 'light');
+
+    function applyCustomColors() {
+      if(customColors.visited) document.documentElement.style.setProperty('--visited', customColors.visited);
+      if(customColors.planning) document.documentElement.style.setProperty('--planning', customColors.planning);
+      if(customColors.wishlist) document.documentElement.style.setProperty('--wishlist', customColors.wishlist);
+      
+      document.getElementById('color-visited').value = getCssVar('--visited');
+      document.getElementById('color-planning').value = getCssVar('--planning');
+      document.getElementById('color-wishlist').value = getCssVar('--wishlist');
+    }
+    applyCustomColors();
+
+    function saveState() {
+      localStorage.setItem('atlasStates', JSON.stringify(countryStates));
+      localStorage.setItem('atlasSatellite', useSatellite);
+      localStorage.setItem('atlasTheme', isLightMode ? 'light' : 'dark');
+      localStorage.setItem('atlasCustomColors', JSON.stringify(customColors));
+      localStorage.setItem('atlasMapMode', mapMode);
+      updateCounters();
+      renderList();
+    }
+
+    function updateCounters() {
+      let visited = 0, planning = 0, wishlist = 0;
+      Object.values(countryStates).forEach(state => {
+        if (state === 'visited') visited++;
+        else if (state === 'planning') planning++;
+        else if (state === 'wishlist') wishlist++;
+      });
+      
+      const elVisited = document.getElementById('count-visited');
+      if (elVisited.innerText != visited) {
+        elVisited.style.transform = "scale(1.2) translateY(-2px)";
+        setTimeout(() => elVisited.style.transform = "scale(1) translateY(-2px)", 200);
+        elVisited.style.transition = "transform 0.2s ease";
+      }
+      
+      elVisited.innerText = visited;
+      document.getElementById('count-planning').innerText = planning;
+      document.getElementById('count-wishlist').innerText = wishlist;
+      document.getElementById('world-pct').innerText = `${((visited / totalCountries) * 100).toFixed(1)}% of World`;
+    }
+
+    // --- TARGETED UPDATES FOR PERFORMANCE ---
+    function updateGlobeColors() {
+        if (!myGlobe) return;
+        myGlobe.backgroundColor(getCssVar('--map-water')).atmosphereColor(getCssVar('--planning'));
+        myGlobe.polygonsData(countryFeatures); // Triggers color re-evaluation smoothly
+        
+        if (!useSatellite) {
+            setTimeout(() => { if(myGlobe.globeMaterial()) myGlobe.globeMaterial().color.setStyle(getCssVar('--globe-ocean')); }, 50);
+        }
+    }
+
+    function updateAllD3Visuals() {
+        if (!svg) return;
+        d3.selectAll('.country').each(function(d) {
+            const safeName = d.properties.name.replace(/[^a-zA-Z0-9]/g, '-');
+            const state = countryStates[d.properties.name];
+            const isSat = (state === 'visited' && useSatellite);
+            
+            // This is the specific fix: Update CSS classes dynamically
+            d3.select(this)
+                .attr("class", `country country-${safeName} ${state ? 's-'+state : ''}`)
+                .style("fill", isSat ? "url(#satellite-bg)" : null)
+                .style("stroke", isSat ? "transparent" : (state ? `var(--${state})` : "var(--map-border)"))
+                .style("stroke-width", isSat ? "0px" : (state ? "1px" : "0.4px"));
+        });
+    }
+
+    // --- HYBRID MAP ENGINE ROUTER ---
+    function initMap() {
+      const container = document.getElementById('map-wrap');
+      container.innerHTML = ''; 
+      myGlobe = null;
+      
+      if (countryFeatures.length === 0) {
+        d3.json("https://cdn.jsdelivr.net/npm/world-atlas@2/countries-50m.json").then(world => {
+          countryFeatures = topojson.feature(world, world.objects.countries).features;
+          totalCountries = countryFeatures.length;
+          updateCounters();
+          renderList();
+          mountEngine(container);
+        });
+      } else {
+        mountEngine(container);
+      }
+    }
+
+    function mountEngine(container) {
+      if (mapMode === 'globe') mountGlobeGL(container);
+      else mountD3(container);
+    }
+
+    // --- ENGINE 1: WEBGL 3D GLOBE ---
+    function mountGlobeGL(container) {
+      myGlobe = Globe({ animateIn: false })(container)
+        .backgroundColor(getCssVar('--map-water'))
+        .showAtmosphere(true)
+        .atmosphereColor(getCssVar('--planning'))
+        .globeImageUrl(useSatellite ? 'https://unpkg.com/three-globe/example/img/earth-blue-marble.jpg' : null)
+        .polygonsData(countryFeatures)
+        .polygonAltitude(0.005)
+        .polygonCapColor(d => {
+           const state = countryStates[d.properties.name];
+           if (state === 'visited' && useSatellite) return 'rgba(0,0,0,0)'; 
+           if (state) return getCssVar(`--${state}`);
+           return getCssVar('--map-base');
+        })
+        .polygonSideColor(() => 'rgba(0,0,0,0.1)')
+        .polygonStrokeColor(d => {
+           const state = countryStates[d.properties.name];
+           if (state === 'visited' && useSatellite) return 'rgba(0,0,0,0)'; 
+           return getCssVar('--map-border');
+        })
+        .onPolygonHover(d => {
+            const tooltip = document.getElementById('tooltip');
+            if (d) {
+                tooltip.classList.add('visible');
+                const state = countryStates[d.properties.name];
+                let dotColor = state ? getCssVar(`--${state}`) : '';
+                tooltip.innerHTML = `${d.properties.name} ${dotColor ? `<span class="tt-indicator" style="background:${dotColor}"></span>` : ''}`;
+                tooltip.style.left = (mouseX + 15) + "px";
+                tooltip.style.top = (mouseY - 15) + "px";
+            } else {
+                tooltip.classList.remove('visible');
+            }
+        })
+        .onPolygonClick(d => {
+            selectedCountry = d.properties.name;
+            const actionMenu = document.getElementById('action-menu');
+            actionMenu.style.display = 'flex';
+            actionMenu.style.left = mouseX + "px";
+            actionMenu.style.top = mouseY + "px";
+        });
+
+      if (!useSatellite) {
+          setTimeout(() => { if(myGlobe) myGlobe.globeMaterial().color.setStyle(getCssVar('--globe-ocean')); }, 50);
+      }
+    }
+
+    // --- ENGINE 2: D3 SVG 2D ---
+    function mountD3(container) {
+      container.innerHTML = '<svg id="world-map"></svg><div class="zoom-controls"><button class="zoom-btn" id="btn-zoom-in">+</button><button class="zoom-btn" id="btn-zoom-out">-</button></div>';
+      const viewportWidth = container.clientWidth;
+      const viewportHeight = container.clientHeight;
+      
+      svg = d3.select("#world-map").attr("viewBox", `0 0 ${viewportWidth} ${viewportHeight}`);
+      
+      const defs = svg.append("defs");
+      const pattern = defs.append("pattern").attr("id", "satellite-bg").attr("patternUnits", "userSpaceOnUse");
+      const img = pattern.append("image")
+        .attr("href", "https://unpkg.com/three-globe/example/img/earth-blue-marble.jpg")
+        .attr("preserveAspectRatio", "none");
+
+      mainGroup = svg.append("g");
+      let mapWidth = viewportWidth; 
+      let mapHeight = mapWidth / 2;
+
+      projection = d3.geoEquirectangular().scale(mapWidth / (2 * Math.PI)).translate([mapWidth / 2, mapHeight / 2]);
+      path = d3.geoPath().projection(projection);
+
+      pattern.attr("width", mapWidth).attr("height", mapHeight);
+      img.attr("width", mapWidth).attr("height", mapHeight);
+
+      const mapInstances = mapMode === 'continuous' ? [-1, 0, 1] : [0]; 
+      mainGroup.selectAll("g.map-instance").data(mapInstances).enter().append("g")
+        .attr("class", "map-instance").attr("transform", d => `translate(${d * mapWidth}, 0)`);
+
+      d3.select("#btn-zoom-in").on("click", () => svg.transition().duration(300).call(zoom.scaleBy, 1.5));
+      d3.select("#btn-zoom-out").on("click", () => svg.transition().duration(300).call(zoom.scaleBy, 0.75));
+
+      zoom = d3.zoom().scaleExtent([1, 10]).on("zoom", (event) => {
+        let {x, y, k} = event.transform;
+        
+        if (mapMode === 'continuous') {
+          const scaledHeight = mapHeight * k;
+          y = scaledHeight < viewportHeight ? (viewportHeight - scaledHeight) / 2 : Math.min(0, Math.max(viewportHeight - scaledHeight, y));
+          const scaledWidth = mapWidth * k;
+          x = x % scaledWidth;
+          if (x > 0) x -= scaledWidth;
+          event.transform.x = x; event.transform.y = y;
+        }
+
+        mainGroup.attr("transform", `translate(${x}, ${y}) scale(${k})`);
+      });
+
+      svg.call(zoom);
+      
+      if (mapMode === 'continuous') svg.call(zoom.transform, d3.zoomIdentity.translate(0, (viewportHeight - mapHeight)/2));
+      else svg.call(zoom.transform, d3.zoomIdentity.translate(0, (viewportHeight - mapHeight)/2)); 
+
+      drawD3Paths();
+    }
+
+    function drawD3Paths() {
+      const tooltip = document.getElementById('tooltip');
+      const actionMenu = document.getElementById('action-menu');
+
+      mainGroup.selectAll("g.map-instance").each(function() {
+        d3.select(this).selectAll(".country")
+          .data(countryFeatures)
+          .enter().append("path")
+          .attr("class", d => {
+            const safeName = d.properties.name.replace(/[^a-zA-Z0-9]/g, '-');
+            const state = countryStates[d.properties.name];
+            return `country country-${safeName} ${state ? 's-'+state : ''}`;
+          })
+          .attr("d", path)
+          .style("fill", d => {
+            const state = countryStates[d.properties.name];
+            return (state === 'visited' && useSatellite) ? "url(#satellite-bg)" : null;
+          })
+          .style("stroke", d => {
+            const state = countryStates[d.properties.name];
+            if (state === 'visited' && useSatellite) return "transparent";
+            return state ? `var(--${state})` : "var(--map-border)";
+          })
+          .style("stroke-width", d => {
+            const state = countryStates[d.properties.name];
+            if (state === 'visited' && useSatellite) return "0px";
+            return state ? "1px" : "0.4px";
+          })
+          .on("mouseover", function(event, d) {
+            tooltip.classList.add('visible');
+            const state = countryStates[d.properties.name];
+            let dotColor = state ? getCssVar(`--${state}`) : '';
+            tooltip.innerHTML = `${d.properties.name} ${dotColor ? `<span class="tt-indicator" style="background:${dotColor}"></span>` : ''}`;
+          })
+          .on("mousemove", function(event) {
+            tooltip.style.left = (event.pageX + 15) + "px";
+            tooltip.style.top = (event.pageY - 15) + "px";
+          })
+          .on("mouseout", function(event, d) {
+            tooltip.classList.remove('visible');
+          })
+          .on("click", function(event, d) {
+            event.stopPropagation();
+            selectedCountry = d.properties.name;
+            actionMenu.style.display = 'flex';
+            actionMenu.style.left = event.pageX + "px";
+            actionMenu.style.top = event.pageY + "px";
+          });
+      });
+    }
+
+    initMap();
+
+    // Resize Handler for Globe.gl
+    window.addEventListener('resize', () => {
+       if (mapMode === 'globe' && myGlobe) {
+           const container = document.getElementById('map-wrap');
+           myGlobe.width(container.clientWidth).height(container.clientHeight);
+       }
+    });
+
+    // --- LOGIC: PAN TO COUNTRY ---
+    function flyToCountry(feature) {
+      if (mapMode === 'globe') {
+        const centroid = d3.geoCentroid(feature);
+        myGlobe.pointOfView({ lat: centroid[1], lng: centroid[0], altitude: 1.2 }, 1000);
+      } else {
+        const container = document.getElementById('map-wrap');
+        const viewportWidth = container.clientWidth;
+        const viewportHeight = container.clientHeight;
+        const bounds = path.bounds(feature);
+        const dx = bounds[1][0] - bounds[0][0], dy = bounds[1][1] - bounds[0][1];
+        const cx = (bounds[0][0] + bounds[1][0]) / 2, cy = (bounds[0][1] + bounds[1][1]) / 2;
+        const scale = Math.max(1, Math.min(8, 0.9 / Math.max(dx / viewportWidth, dy / viewportHeight)));
+        const translate = [viewportWidth / 2 - scale * cx, viewportHeight / 2 - scale * cy];
+
+        svg.transition().duration(800).call(
+          zoom.transform, d3.zoomIdentity.translate(translate[0], translate[1]).scale(scale)
+        );
+      }
+    }
+
+    // --- FAST ACTION MENU UPDATES ---
+    document.querySelectorAll('.action-btn').forEach(btn => {
+      btn.onclick = (e) => {
+        const newState = e.currentTarget.dataset.state;
+        const safeName = selectedCountry.replace(/[^a-zA-Z0-9]/g, '-');
+        
+        if (newState === 'none') delete countryStates[selectedCountry];
+        else countryStates[selectedCountry] = newState;
+        
+        if (mapMode === 'globe') {
+           myGlobe.polygonsData(countryFeatures); // Fast re-color for WebGL
+        } else {
+            const isSat = (newState === 'visited' && useSatellite);
+            if (newState === 'none') {
+              d3.selectAll(`.country-${safeName}`).attr("class", `country country-${safeName}`)
+                .style("fill", null).style("stroke", "var(--map-border)").style("stroke-width", "0.4px");
+            } else {
+              d3.selectAll(`.country-${safeName}`).attr("class", `country country-${safeName} s-${newState}`)
+                .style("fill", isSat ? "url(#satellite-bg)" : null)
+                .style("stroke", isSat ? "transparent" : `var(--${newState})`)
+                .style("stroke-width", isSat ? "0px" : "1px");
+            }
+        }
+        
+        saveState();
+        document.getElementById('action-menu').style.display = 'none';
+      };
+    });
+
+    document.addEventListener('click', (e) => {
+      if (!e.target.closest('#action-menu')) document.getElementById('action-menu').style.display = 'none';
+      if (!e.target.closest('.search-container')) document.getElementById('search-results').style.display = 'none';
+    });
+
+    // --- SEARCH & DIRECTORY LIST ---
+    const searchInput = document.getElementById('country-search');
+    const searchResults = document.getElementById('search-results');
+
+    searchInput.addEventListener('input', (e) => {
+      const val = e.target.value.toLowerCase();
+      searchResults.innerHTML = '';
+      if (!val) { searchResults.style.display = 'none'; return; }
+      
+      const matches = countryFeatures.filter(d => d.properties.name.toLowerCase().includes(val)).slice(0, 8);
+      if (matches.length > 0) {
+        searchResults.style.display = 'block';
+        matches.forEach(match => {
+          const div = document.createElement('div');
+          div.className = 'search-result-item';
+          div.textContent = match.properties.name;
+          div.onclick = (event) => {
+            event.stopPropagation();
+            flyToCountry(match);
+            searchInput.value = '';
+            searchResults.style.display = 'none';
+          };
+          searchResults.appendChild(div);
+        });
+      } else { searchResults.style.display = 'none'; }
+    });
+
+    function renderList() {
+      const listContainer = document.getElementById('countries-list');
+      listContainer.innerHTML = '';
+      const selected = countryFeatures.filter(f => countryStates[f.properties.name]);
+      
+      if (selected.length === 0) {
+        listContainer.innerHTML = '<div style="color:var(--text-dim); font-size:12px; padding:24px 0; text-align:center; line-height:1.6;">No destinations added yet.<br>Click a country on the map to begin tracking.</div>';
+        return;
+      }
+      
+      const sorted = selected.sort((a, b) => a.properties.name.localeCompare(b.properties.name));
+      sorted.forEach(feature => {
+        const div = document.createElement('div');
+        div.className = 'list-item';
+        const state = countryStates[feature.properties.name];
+        let dot = state ? `<span class="list-dot" style="background: var(--${state})"></span>` : '';
+        div.innerHTML = `<span style="font-weight:500;">${feature.properties.name}</span> ${dot}`;
+        div.onclick = () => { flyToCountry(feature); closePanels(); };
+        listContainer.appendChild(div);
+      });
+    }
+
+    // --- FAST UI CONTROLS ---
+    const overlay = document.getElementById('overlay');
+    const pSettings = document.getElementById('panel-settings');
+    const pList = document.getElementById('panel-list');
+
+    document.getElementById('btn-settings').onclick = () => { pSettings.classList.add('open'); overlay.classList.add('open'); };
+    document.getElementById('btn-list').onclick = () => { pList.classList.add('open'); overlay.classList.add('open'); };
+    
+    window.closePanels = () => { pSettings.classList.remove('open'); pList.classList.remove('open'); overlay.classList.remove('open'); };
+    overlay.onclick = closePanels;
+
+    // Fast Theme Toggle
+    document.getElementById('btn-theme').onclick = () => {
+      isLightMode = !isLightMode;
+      document.documentElement.setAttribute('data-theme', isLightMode ? 'light' : 'dark');
+      if (!isLightMode) document.documentElement.removeAttribute('data-theme');
+      
+      if(customColors.visited) document.documentElement.style.setProperty('--visited', customColors.visited);
+      else document.documentElement.style.removeProperty('--visited');
+      if(customColors.planning) document.documentElement.style.setProperty('--planning', customColors.planning);
+      else document.documentElement.style.removeProperty('--planning');
+      if(customColors.wishlist) document.documentElement.style.setProperty('--wishlist', customColors.wishlist);
+      else document.documentElement.style.removeProperty('--wishlist');
+
+      applyCustomColors(); 
+      saveState();
+      
+      if (mapMode === 'globe') updateGlobeColors();
+      else updateAllD3Visuals();
+    };
+
+    // Fast Map Mode Toggle
+    document.getElementById('map-mode-select').addEventListener('change', (e) => {
+      mapMode = e.target.value;
+      saveState();
+      initMap(); 
+    });
+
+    // Fast Color Updates
+    ['visited', 'planning', 'wishlist'].forEach(type => {
+      document.getElementById(`color-${type}`).addEventListener('input', (e) => {
+        customColors[type] = e.target.value;
+        document.documentElement.style.setProperty(`--${type}`, e.target.value);
+      });
+      document.getElementById(`color-${type}`).addEventListener('change', (e) => {
+        saveState();
+        if (mapMode === 'globe') updateGlobeColors();
+        else updateAllD3Visuals();
+      });
+    });
+
+    document.getElementById('reset-colors').onclick = () => {
+      customColors = {};
+      document.documentElement.style.removeProperty('--visited');
+      document.documentElement.style.removeProperty('--planning');
+      document.documentElement.style.removeProperty('--wishlist');
+      applyCustomColors();
+      saveState();
+      if (mapMode === 'globe') updateGlobeColors();
+      else updateAllD3Visuals();
+    };
+
+    // Fast Satellite Toggle
+    document.getElementById('toggle-satellite').addEventListener('change', (e) => {
+      useSatellite = e.target.checked;
+      saveState();
+      if (mapMode === 'globe') {
+          myGlobe.globeImageUrl(useSatellite ? 'https://unpkg.com/three-globe/example/img/earth-blue-marble.jpg' : null);
+          updateGlobeColors();
+      } else {
+          updateAllD3Visuals();
+      }
+    });
+
+    document.getElementById('reset-data').onclick = () => {
+      if(confirm('Are you sure you want to erase all your travel data? This cannot be undone.')) {
+        countryStates = {};
+        saveState();
+        if (mapMode === 'globe') updateGlobeColors();
+        else updateAllD3Visuals();
+        closePanels();
+      }
+    };
+  </script>
+</body>
+</html>
