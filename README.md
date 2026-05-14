@@ -1,8 +1,16 @@
-# Explorer
+# Explorer 🌍
 
 Explorer is a lightweight, interactive web application for tracking countries you've visited, mapping out future travel plans, and visualising your global footprint. 
 
 I created this initially as a quick project during my exchange semester at TUM in Munich, Germany. Traveling around Europe meant my list of visited and planned destinations was growing rapidly, and I wanted a visually clean, private way to map it all out without relying on heavy third-party apps or creating another subscription-based account. 
+
+## Explorer Preview
+
+<p float="left">
+  <img src="explorer_images/Explorer%201.png" width="99%" />
+  <img src="explorer_images/Explorer%202.png" width="49%" />
+  <img src="explorer_images/Explorer%203.png" width="49%" />
+</p>
 
 ## Features
 
